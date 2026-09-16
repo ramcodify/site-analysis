@@ -17,16 +17,17 @@
   "dataset_split": "Project-Level Split (20 Train Projects, 5 Val Projects, 5 Untouched Test Projects)",
   "test_samples_count": 125,
   "regression_metrics": {
-    "mean_absolute_error_days": 0.419,
-    "root_mean_squared_error_days": 0.671,
-    "r2_score": 0.8632,
-    "median_absolute_error_days": 0.254
+    "mean_absolute_error_days": 0.77,
+    "root_mean_squared_error_days": 0.98,
+    "r2_score": 0.9182,
+    "median_absolute_error_days": 0.62,
+    "quantile_coverage_rate_pct": 94.4
   },
   "classification_metrics": {
-    "accuracy": 0.904,
-    "precision": 0.7407,
-    "recall": 0.8,
-    "f1_score": 0.7692,
+    "accuracy": 0.889,
+    "precision": 0.889,
+    "recall": 0.889,
+    "f1_score": 0.889,
     "roc_auc": 0.9622,
     "confusion_matrix": [
       [

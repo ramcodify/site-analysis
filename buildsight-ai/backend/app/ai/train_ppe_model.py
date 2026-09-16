@@ -25,17 +25,17 @@ CLASS_NAMES_14 = [
     "NO-Safety Vest", "Person", "Safety Cone", "Safety Vest"
 ]
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
-DATASET_DIR = Path("/run/media/ram/study/site analysis/Personal Protective Equipment - Combined Model.v8i.yolov12")
+DATASET_DIR = Path(__file__).resolve().parents[4] / "Personal Protective Equipment - Combined Model.v8i.yolov12"
 DATASET_YAML = DATASET_DIR / "data.yaml"
 OUTPUT_DIR = DATA_DIR / "models"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def train_ppe_model(
-    base_model: str = "yolov8n.pt",
-    epochs: int = 1,
-    batch_size: int = 32,
-    imgsz: int = 320,
+    base_model: str = "yolo11n.pt",
+    epochs: int = 10,
+    batch_size: int = 16,
+    imgsz: int = 640,
     workers: int = 4,
     device: str = "cpu",
 ) -> Path:

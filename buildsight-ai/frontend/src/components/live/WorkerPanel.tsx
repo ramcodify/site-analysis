@@ -86,7 +86,7 @@ export function WorkerPanel({ workers, activeViolations, ppeCompliance }: Worker
       </div>
 
       {/* Worker List */}
-      <div style={{ maxHeight: 340, overflowY: 'auto' }}>
+      <div className="custom-scroll" style={{ maxHeight: 360, minHeight: 180, overflowY: 'auto', paddingRight: 6 }}>
         {workers.length === 0 ? (
           <div style={{ textAlign: 'center', padding: 24, color: 'var(--text-muted)', fontSize: 13 }}>
             <Users size={24} style={{ margin: '0 auto 8px', opacity: 0.4 }} />

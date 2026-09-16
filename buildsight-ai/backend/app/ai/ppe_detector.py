@@ -30,7 +30,7 @@ CLASS_NAMES = ["person", "helmet", "safety_vest", "gloves", "face_mask"]
 
 # Spatial anatomical association guidelines (relative to worker bounding box height)
 ANATOMICAL_REGIONS = {
-    "helmet": {"y_min": -0.25, "y_max": 0.45, "x_pad": 0.30},
+    "helmet": {"y_min": 0.0, "y_max": 0.35, "x_pad": 0.20},
     "face_mask": {"y_min": 0.05, "y_max": 0.45, "x_pad": 0.25},
     "safety_vest": {"y_min": 0.12, "y_max": 0.85, "x_pad": 0.35},
     "gloves": {"y_min": 0.40, "y_max": 1.05, "x_pad": 0.45},
@@ -187,24 +187,25 @@ class PPEDetector:
                         continue
 
                     # Positive detections with precision gating:
-                    # - Helmets require solid confidence (>= 0.40) to suppress casual baseball caps and hair
-                    # - Safety Vests require solid confidence (>= 0.45) to prevent regular shirts/t-shirts from false triggering
+                    # - Helmets require higher confidence (>= 0.38) to suppress casual baseball caps
+                    # - Safety Vests allow sensitive detection (>= 0.18) so high-vis jackets are never missed
                     std_name = None
                     std_id = None
 
-                    if ("helmet" in cname or "hardhat" in cname) and conf >= 0.40:
+                    from app.config import settings
+                    if ("helmet" in cname or "hardhat" in cname) and conf >= settings.conf_helmet:
                         std_name = "helmet"
                         std_id = 1
-                    elif ("vest" in cname or "jacket" in cname) and conf >= 0.45:
+                    elif ("vest" in cname or "jacket" in cname) and conf >= settings.conf_safety_vest:
                         std_name = "safety_vest"
                         std_id = 2
-                    elif "glove" in cname and conf >= 0.30:
+                    elif "glove" in cname and conf >= settings.conf_gloves:
                         std_name = "gloves"
                         std_id = 3
-                    elif "mask" in cname and conf >= 0.30:
+                    elif "mask" in cname and conf >= settings.conf_face_mask:
                         std_name = "face_mask"
                         std_id = 4
-                    elif ("person" in cname or "human" in cname) and conf >= 0.35:
+                    elif ("person" in cname or "human" in cname) and conf >= settings.conf_person:
                         std_name = "person"
                         std_id = 0
 
@@ -216,12 +217,12 @@ class PPEDetector:
                             confidence=conf,
                         ))
 
-            # 2. Auxiliary model — Enriches PPE coverage on distant and low-light video streams
+            # 2. Auxiliary model — Enriches PPE coverage on distant, angled, and low-light video streams
             if self._aux_model is not None:
                 try:
                     aux_res = self._aux_model(
                         frame,
-                        conf=0.30,
+                        conf=0.20,
                         verbose=False,
                         device="cpu",
                     )
@@ -234,16 +235,16 @@ class PPEDetector:
 
                             std_name = None
                             std_id = None
-                            if ("helmet" in cname or "hardhat" in cname) and conf >= 0.40:
+                            if ("helmet" in cname or "hardhat" in cname) and conf >= 0.52:
                                 std_name = "helmet"
                                 std_id = 1
-                            elif ("vest" in cname or "jacket" in cname) and conf >= 0.45:
+                            elif ("vest" in cname or "jacket" in cname) and conf >= 0.50:
                                 std_name = "safety_vest"
                                 std_id = 2
-                            elif "glove" in cname and "no" not in cname and conf >= 0.30:
+                            elif "glove" in cname and "no" not in cname and conf >= 0.25:
                                 std_name = "gloves"
                                 std_id = 3
-                            elif "mask" in cname and "no" not in cname and conf >= 0.30:
+                            elif "mask" in cname and "no" not in cname and conf >= 0.25:
                                 std_name = "face_mask"
                                 std_id = 4
 
@@ -316,15 +317,19 @@ class PPEDetector:
                 continue
 
             region = ANATOMICAL_REGIONS[item]
-            exp_y1 = wy1 + region["y_min"] * wh
-            exp_y2 = wy1 + region["y_max"] * wh
+            # Step 2b: Adaptive anatomical binding threshold scaled by person bounding box size (closer worker = larger box = larger margin)
+            box_scale = max(0.8, min(1.8, np.sqrt(ww * wh) / 160.0))
+            y_margin = (region["y_max"] - region["y_min"]) * wh * (box_scale - 1.0) * 0.25
+            exp_y1 = wy1 + region["y_min"] * wh - y_margin
+            exp_y2 = wy1 + region["y_max"] * wh + y_margin
 
-            max_h_offset = {
-                "helmet": 0.45,
-                "face_mask": 0.45,
-                "safety_vest": 0.60,
-                "gloves": 0.85,
+            base_h_offset = {
+                "helmet": 0.40,
+                "face_mask": 0.40,
+                "safety_vest": 0.55,
+                "gloves": 0.80,
             }.get(item, 0.50)
+            max_h_offset = base_h_offset * box_scale
 
             h_dist_ratio = abs(dcx - wcx) / max(1.0, ww)
             is_vertically_aligned = (exp_y1 <= dcy <= exp_y2)
@@ -339,6 +344,38 @@ class PPEDetector:
                     elif item == "safety_vest":
                         candidate_vest_bbox = (dx1, dy1, dx2, dy2)
 
+        # ── Direct Torso High-Vis Multi-Spectrum Vest Verification ──
+        # Validates YOLO vest detections using HSV color verification to ensure plain yellow/lime t-shirts are not misclassified as safety vests
+        if frame is not None and frame.size > 0 and not np.all(frame == 0):
+            fh, fw = frame.shape[:2]
+            tx1 = max(0, min(fw - 1, int(wx1 + 0.10 * ww)))
+            tx2 = max(0, min(fw, int(wx2 - 0.10 * ww)))
+            ty1 = max(0, min(fh - 1, int(wy1 + 0.18 * wh)))
+            ty2 = max(0, min(fh, int(wy1 + 0.72 * wh)))
+
+            if (tx2 - tx1) > 10 and (ty2 - ty1) > 10:
+                torso_crop = frame[ty1:ty2, tx1:tx2]
+                try:
+                    thsv = cv2.cvtColor(torso_crop, cv2.COLOR_BGR2HSV)
+                    th, ts, tv = cv2.split(thsv)
+
+                    # High-Vis Certified Safety Vest Colors
+                    neon_lime_yellow = (th >= 22) & (th <= 75) & (ts >= 85) & (tv >= 90)
+                    safety_orange = (th >= 4) & (th <= 22) & (ts >= 100) & (tv >= 90)
+                    silver_stripes = (ts <= 40) & (tv >= 200)
+
+                    hivis_pixels = np.count_nonzero((neon_lime_yellow | safety_orange) & silver_stripes)
+                    total_torso_pixels = max(1, (tx2 - tx1) * (ty2 - ty1))
+                    hivis_torso_ratio = hivis_pixels / total_torso_pixels
+
+                    # If YOLO detected a vest, but the torso has NO high-vis reflective features (e.g. plain shirt), reject false positive
+                    if results["safety_vest"]["detected"] and hivis_torso_ratio < 0.005 and negatives["no_safety_vest"] > 0.20:
+                        logger.info("🚫 Plain T-Shirt / Jacket rejected: No high-vis retroreflective vest pattern")
+                        results["safety_vest"]["detected"] = False
+                        results["safety_vest"]["confidence"] = 0.0
+                except Exception as e:
+                    logger.debug(f"Torso vest verification note: {e}")
+
         # ── Strict Rigid Hardhat vs Baseball Cap / Kerchief / Soft Cap Verification ──
         if results["helmet"]["detected"] and candidate_helmet_bbox is not None:
             hx1, hy1, hx2, hy2 = candidate_helmet_bbox
@@ -347,13 +384,13 @@ class PPEDetector:
 
             # 1. Aspect ratio check (industrial hardhats are dome-shaped)
             aspect = helmet_w / helmet_h
-            if aspect < 0.60 or aspect > 2.6:
+            if aspect < 0.50 or aspect > 3.0:
                 results["helmet"]["detected"] = False
                 results["helmet"]["confidence"] = 0.0
 
             # 2. Worker body-relative height: Hardhat shell + suspension occupies at least 7% of total body height
-            if (helmet_h / wh) < 0.07:
-                logger.info(f"🚫 Shallow Headwear/Cap detected: crown height too flat ({helmet_h/wh:.1%} < 7%)")
+            if (helmet_h / wh) < 0.065:
+                logger.info(f"🚫 Shallow Headwear/Cap detected: crown height too flat ({helmet_h/wh:.1%} < 6.5%)")
                 results["helmet"]["detected"] = False
                 results["helmet"]["confidence"] = 0.0
 
@@ -362,8 +399,10 @@ class PPEDetector:
                 fx1, fy1, fx2, fy2 = face_bbox
                 face_h = max(1.0, fy2 - fy1)
                 rise_above_face = fy1 - hy1
-                if rise_above_face < 0.10 * face_h:
-                    logger.info(f"🚫 Cap/Cloth detected: low suspension clearance ({rise_above_face:.1f}px < {0.10*face_h:.1f}px)")
+                # A true rigid industrial hardhat with suspension sits well above the brow line
+                # Soft cloth wraps or caps sit directly on the forehead
+                if rise_above_face < 0.12 * face_h:
+                    logger.info(f"🚫 Cap/Cloth detected: low suspension clearance ({rise_above_face:.1f}px < {0.12*face_h:.1f}px)")
                     results["helmet"]["detected"] = False
                     results["helmet"]["confidence"] = 0.0
 
@@ -382,27 +421,53 @@ class PPEDetector:
                         h, s, v = cv2.split(hsv)
                         avg_v = float(np.mean(v))
                         avg_s = float(np.mean(s))
+                        avg_h = float(np.mean(h))
 
-                        # Dark baseball caps (black, dark navy, dark charcoal, dark brown)
-                        if avg_v < 45:
-                            logger.info(f"🚫 Dark Baseball Cap detected: brightness too low for certified safety hardhat (V={avg_v:.1f})")
+                        # Check for Human Skin Tone (bare head, scalp, face, forehead)
+                        is_skin_tone = (4 <= avg_h <= 28) and (18 <= avg_s <= 70) and (45 <= avg_v <= 235)
+
+                        # Ceiling lights or ultra-bright flat light panels (V >= 210, S <= 18)
+                        if avg_v >= 210 and avg_s <= 18:
+                            logger.info(f"🚫 Ceiling Light / White Background Panel rejected: V={avg_v:.1f}, S={avg_s:.1f}")
+                            results["helmet"]["detected"] = False
+                            results["helmet"]["confidence"] = 0.0
+                        # Bare head / skin tone suppression (rejects hair, scalp, forehead misclassifications)
+                        elif is_skin_tone:
+                            logger.info(f"🚫 Bare Head / Human Skin Tone detected (H={avg_h:.1f}, S={avg_s:.1f}, V={avg_v:.1f}): Rejected false helmet match")
+                            results["helmet"]["detected"] = False
+                            results["helmet"]["confidence"] = 0.0
+                        # Dark baseball caps / dark hair (black, dark navy, dark charcoal, dark brown)
+                        elif avg_v < 48:
+                            logger.info(f"🚫 Dark Hair / Baseball Cap detected: brightness too low for certified safety hardhat (V={avg_v:.1f})")
                             results["helmet"]["detected"] = False
                             results["helmet"]["confidence"] = 0.0
                         # Dull, washed-out casual fabric caps (khaki, faded denim, grey cloth)
-                        elif avg_s < 24 and avg_v < 65:
+                        elif avg_s < 24 and avg_v < 72:
                             logger.info(f"🚫 Casual Fabric Cap detected: dull saturation (S={avg_s:.1f}, V={avg_v:.1f})")
                             results["helmet"]["detected"] = False
                             results["helmet"]["confidence"] = 0.0
+                        else:
+                            # Certified safety hardhat standard colors:
+                            is_yellow = (14 <= avg_h <= 48) and (avg_s >= 28) and (avg_v >= 45)
+                            is_orange = (4 <= avg_h <= 22) and (avg_s >= 35) and (avg_v >= 45)
+                            is_blue = (92 <= avg_h <= 138) and (avg_s >= 28) and (avg_v >= 38)
+                            is_red = ((avg_h <= 10) or (avg_h >= 162)) and (avg_s >= 35) and (avg_v >= 38)
+                            is_white = (avg_s <= 16) and (90 <= avg_v <= 250)
+                            is_green = (40 <= avg_h <= 88) and (avg_s >= 28) and (avg_v >= 42)
+
+                            if not (is_yellow or is_orange or is_blue or is_red or is_white or is_green):
+                                logger.info(f"🚫 Non-standard Headwear/Background detected: H={avg_h:.1f}, S={avg_s:.1f}, V={avg_v:.1f}")
+                                results["helmet"]["detected"] = False
+                                results["helmet"]["confidence"] = 0.0
                     except Exception:
                         pass
 
-        # ── Strict Negative Class Suppression ──
-        # If neural network detects NO-Hardhat or NO-Safety Vest on worker, cancel positive detection
-        if negatives["no_helmet"] >= 0.20:
+        # Negative suppression: cancel if NO-Hardhat or NO-Safety Vest is explicitly detected
+        if negatives["no_helmet"] >= 0.25 and negatives["no_helmet"] >= results["helmet"]["confidence"] * 0.8:
             results["helmet"]["detected"] = False
             results["helmet"]["confidence"] = 0.0
 
-        if negatives["no_safety_vest"] >= 0.20:
+        if negatives["no_safety_vest"] >= 0.35 and negatives["no_safety_vest"] > results["safety_vest"]["confidence"]:
             results["safety_vest"]["detected"] = False
             results["safety_vest"]["confidence"] = 0.0
 
@@ -465,7 +530,10 @@ class PPEDetector:
         worker_id: int,
         raw_ppe: Dict[str, Dict[str, Any]],
     ) -> Dict[str, Dict[str, Any]]:
-        """Temporal voting across recent frames to eliminate flicker."""
+        """
+        Step 3: Exponential Moving Average (EMA, alpha=0.35, N=10) temporal filter.
+        Prevents single-frame detection misses from immediately triggering false violations.
+        """
         now = time.time()
         if worker_id not in self._history:
             self._history[worker_id] = WorkerPPEHistory(worker_id=worker_id)
@@ -478,21 +546,27 @@ class PPEDetector:
         if not valid_frames:
             valid_frames = list(rec.history)[-1:]
 
+        alpha = 0.35
         smoothed = {}
         for key in ["helmet", "safety_vest", "gloves", "face_mask"]:
-            present_votes = sum(1 for f in valid_frames if f[0][key]["detected"])
-            total_votes = len(valid_frames)
-            ratio = present_votes / max(1, total_votes)
+            # Compute EMA score S_t over valid frames starting from 0.0 (strict safety baseline)
+            ema_score = 0.0
+            for frame_data, _ in valid_frames:
+                obs = 1.0 if frame_data[key]["detected"] else 0.0
+                ema_score = alpha * obs + (1.0 - alpha) * ema_score
 
-            is_present = ratio >= self.present_confirmation_ratio
+            # Single-frame miss suppression: item is PRESENT only if EMA score >= 0.35 (consistent evidence)
+            is_present = ema_score >= 0.35
             best_conf = max((f[0][key]["confidence"] for f in valid_frames if f[0][key]["detected"]), default=0.0)
 
             smoothed[key] = {
                 "detected": is_present,
-                "confidence": round(best_conf if is_present else (1.0 - ratio), 2),
+                "confidence": round(best_conf if is_present else (1.0 - ema_score), 2),
+                "ema_score": round(ema_score, 3),
             }
 
         return smoothed
+
 
     def detect(self, frame: np.ndarray, bbox: tuple, worker_id: int = 0):
         """Legacy compatibility wrapper."""

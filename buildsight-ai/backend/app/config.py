@@ -26,10 +26,21 @@ class Settings(BaseSettings):
     evidence_dir: str = "data/evidence"
 
     # Face Recognition & Identity Matching
-    face_match_threshold: float = 0.45
+    face_match_threshold: float = 0.42
     face_confirmation_frames: int = 2
     face_history_window: int = 10
     face_min_confidence: float = 0.35
+
+    # Per-Class Detection Thresholds & Gating
+    conf_person: float = 0.35
+    conf_helmet: float = 0.45
+    conf_safety_vest: float = 0.42
+    conf_gloves: float = 0.30
+    conf_face_mask: float = 0.30
+
+    # Face Quality & Pose Gating
+    face_min_pixel_size: int = 40
+    face_pose_min_eye_dist_ratio: float = 0.25
 
     # Detection
     detection_confidence: float = 0.50
@@ -50,8 +61,16 @@ class Settings(BaseSettings):
     # Compliance
     violation_cooldown_seconds: int = 30
 
-    # CORS
-    cors_origins: str = "*"
+    # Research Platform Settings
+    model_mode: str = "LIVE"  # "LIVE" or "SIMULATED"
+    tracker_type: str = "BYTETRACK"  # "BYTETRACK" or "DEEPSORT" (for ablation)
+    vlm_provider: str = "QWEN2.5_VL"  # "QWEN2.5_VL" or "INTERNVL3"
+    vlm_anonymize_faces: bool = True  # Face-blurring before third-party VLM API calls
+    pixels_per_meter: float = 0.0  # 0.0 indicates relative pixel proximity score (uncalibrated)
+
+    # Relational & Ephemeral Storage (PostgreSQL + pgvector / Redis)
+    postgres_uri: str = "postgresql://postgres:postgres@localhost:5432/buildsight"
+    redis_uri: str = "redis://localhost:6379/0"
 
     @property
     def device(self) -> str:

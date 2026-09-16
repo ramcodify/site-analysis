@@ -42,6 +42,7 @@ from app.ai.face_recognition_service import face_recognition_service
 from app.services.identity_manager import identity_manager
 from app.ai.ppe_detector import PPEDetector
 from app.ai.progress_analyzer import ProgressAnalyzer
+from app.ai.progress_monitor import progress_monitor
 from app.ai.activity_analyzer import ActivityAnalyzer
 from app.services.compliance_engine import ComplianceEngine
 from app.services.risk_engine import RiskEngine
@@ -75,6 +76,7 @@ class VideoProcessor:
         self.identity_mgr = identity_manager
         self.ppe_detector = PPEDetector(model_path=settings.ppe_model_path)
         self.progress_analyzer = ProgressAnalyzer(model_path=settings.progress_model_path)
+        self.progress_monitor = progress_monitor
         self.activity_analyzer = ActivityAnalyzer(model_path=settings.activity_model_path)
         self.compliance_engine = ComplianceEngine()
         self.risk_engine = RiskEngine()
@@ -130,8 +132,9 @@ class VideoProcessor:
         self.ppe_detector.load()
         status["ppe_detector"] = self.ppe_detector.status
 
-        # 4. Progress Analyzer
+        # 4. Progress Analyzer & Advanced Progress Monitor
         self.progress_analyzer.load()
+        self.progress_monitor.load()
         status["progress_analyzer"] = self.progress_analyzer.status
 
         # 5. Activity Analyzer
@@ -349,6 +352,41 @@ class VideoProcessor:
 
         # 1b. Raw multi-class PPE detection on full frame
         raw_ppe_detections = self.ppe_detector.detect_raw_ppe(frame) if self.ppe_detector.is_loaded else []
+
+        # 1c. Full-Frame Face Anchor Fallback: Guarantee worker tracking for close-up seated users in center foreground
+        if self.face_service.is_loaded:
+            try:
+                full_faces = self.face_service.detect_faces(frame, conf_threshold=0.30)
+                for idx, ff in enumerate(full_faces):
+                    fx, fy, fw_f, fh_f = ff["bbox"]
+                    fcx, fcy = fx + fw_f / 2.0, fy + fh_f / 2.0
+                    
+                    # Check if this face is already inside an existing tracked worker box
+                    covered = False
+                    for w in tracked:
+                        wx1, wy1, wx2, wy2 = w.bbox
+                        if wx1 <= fcx <= wx2 and wy1 <= fcy <= wy2:
+                            covered = True
+                            break
+                    
+                    # If not covered (e.g. user sitting close to webcam in center foreground), construct face-anchored worker box
+                    if not covered and fw_f >= 20 and fh_f >= 20:
+                        anchor_x1 = max(0.0, fx - fw_f * 0.8)
+                        anchor_y1 = max(0.0, fy - fh_f * 0.3)
+                        anchor_x2 = min(float(fw), fx + fw_f * 1.8)
+                        anchor_y2 = min(float(fh), fy + fh_f * 4.8)
+                        
+                        fallback_id = 900 + idx
+                        fallback_worker = TrackedWorkerState(
+                            worker_id=fallback_id,
+                            bbox=(anchor_x1, anchor_y1, anchor_x2, anchor_y2),
+                            confidence=ff["score"],
+                            first_seen=datetime.now(timezone.utc),
+                            last_seen=datetime.now(timezone.utc),
+                        )
+                        tracked.append(fallback_worker)
+            except Exception as fe:
+                logger.debug(f"Full-frame face anchor fallback note: {fe}")
 
         # 2. Per-worker analysis
         for worker in tracked:
@@ -577,9 +615,14 @@ class VideoProcessor:
                 except Exception as e:
                     logger.debug(f"DB resolve violations error: {e}")
 
-        # 4. Progress Analysis on Live Video Frame
+        # 4. Progress Analysis & Advanced Progress Monitor on Live Video Frame
         try:
             self._current_progress = self.progress_analyzer.analyze(frame=frame)
+            self._current_progress_snapshot = self.progress_monitor.process_frame(
+                frame=frame,
+                camera_id=self._source,
+                planned_progress_pct=60.0,
+            )
         except Exception as e:
             logger.debug(f"Progress frame analysis error: {e}")
 
@@ -589,11 +632,14 @@ class VideoProcessor:
             self._save_workers_to_db(tracked)
 
         # 6. Throttled progress record
-        if (now - self._last_progress_save) > self._progress_save_interval:
-            self._last_progress_save = now
-            self._save_progress_to_db()
+        # Filter out non-human background clutter (e.g. doors, posters) that have no detected face and low YOLO person confidence
+        valid_tracked = []
+        for w in tracked:
+            is_valid_human = (w.face_bbox is not None) or (w.confidence >= 0.45) or (w.worker_id >= 900)
+            if is_valid_human:
+                valid_tracked.append(w)
 
-        return tracked
+        return valid_tracked
 
     def _save_workers_to_db(self, tracked: list[TrackedWorkerState]):
         now = time.time()
@@ -672,6 +718,12 @@ class VideoProcessor:
                 "overall_progress": result.overall_progress_percentage,
                 "project_status": result.progress_status,
             })
+            # Seamless end-to-end flow: Auto-trigger delay prediction when progress is persisted
+            try:
+                from app.services.delay_service import delay_service
+                delay_service.get_latest_prediction()
+            except Exception as de:
+                logger.debug(f"Auto delay prediction trigger note: {de}")
         except Exception as e:
             logger.debug(f"DB save progress error: {e}")
 

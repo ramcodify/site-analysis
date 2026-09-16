@@ -15,17 +15,14 @@ const CHART_STYLE = {
 };
 
 interface DelayForecast {
-  planned_progress_pct: number;
-  actual_progress_pct: number;
-  progress_variance_pct: number;
-  delay_probability: number;
-  is_delay_predicted: boolean;
   predicted_delay_days: number;
-  planned_completion_date: string;
-  predicted_completion_date: string;
-  model_confidence: number;
-  top_contributors: Array<{ feature: string; importance: number; description: string }>;
-  explanations: string[];
+  quantile_bounds?: { p10: number; p50: number; p90: number };
+  risk_tier?: string;
+  projected_completion_date?: string;
+  top_factors?: string[];
+  propagated_impact?: string;
+  exogenous_weather?: { rain_days_last_7: number; temperature_extreme_flag: boolean };
+  features_consumed?: any;
 }
 
 export default function ProgressAnalysis() {
@@ -145,82 +142,7 @@ export default function ProgressAnalysis() {
           </div>
         </div>
 
-        {/* Delay Prediction Forecast Card */}
-        {delayForecast && (
-          <div className="card" style={{ marginBottom: 16, background: 'linear-gradient(135deg, rgba(30, 35, 55, 0.7) 0%, rgba(20, 24, 40, 0.9) 100%)', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
-            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#f59e0b' }}>
-                <Zap size={18} />
-                Real-Time Construction Delay Prediction (Gradient Boosting Model)
-              </span>
-              <span className={`badge ${delayForecast.is_delay_predicted ? 'high' : 'safe'}`}>
-                {delayForecast.is_delay_predicted ? '⚠️ DELAY RISK DETECTED' : '✓ SCHEDULE ON TRACK'}
-              </span>
-            </div>
-            <div style={{ padding: 16 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 16 }}>
-                <div style={{ background: 'var(--bg-card-subtle)', padding: 12, borderRadius: 8 }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Delay Probability</div>
-                  <div style={{ fontSize: 24, fontWeight: 700, color: delayForecast.delay_probability > 0.4 ? '#ef4444' : '#10b981' }}>
-                    {(delayForecast.delay_probability * 100).toFixed(0)}%
-                  </div>
-                </div>
 
-                <div style={{ background: 'var(--bg-card-subtle)', padding: 12, borderRadius: 8 }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Forecasted Delay Duration</div>
-                  <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    {delayForecast.predicted_delay_days.toFixed(1)} <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>days</span>
-                  </div>
-                </div>
-
-                <div style={{ background: 'var(--bg-card-subtle)', padding: 12, borderRadius: 8 }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Planned Completion Date</div>
-                  <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-secondary)', marginTop: 4 }}>
-                    <Calendar size={14} style={{ display: 'inline', marginRight: 4 }} />
-                    {delayForecast.planned_completion_date}
-                  </div>
-                </div>
-
-                <div style={{ background: 'var(--bg-card-subtle)', padding: 12, borderRadius: 8 }}>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Predicted Completion Date</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: delayForecast.predicted_delay_days > 0 ? '#f59e0b' : '#10b981', marginTop: 4 }}>
-                    <Calendar size={14} style={{ display: 'inline', marginRight: 4 }} />
-                    {delayForecast.predicted_completion_date}
-                  </div>
-                </div>
-              </div>
-
-              {/* Explanations & Feature Importance */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
-                    DIAGNOSTIC EXPLANATIONS
-                  </div>
-                  {delayForecast.explanations.map((exp, i) => (
-                    <div key={i} style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                      • {exp}
-                    </div>
-                  ))}
-                </div>
-
-                <div>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
-                    TOP FEATURE CONTRIBUTORS
-                  </div>
-                  {delayForecast.top_contributors.map((c, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border-secondary)' }}>
-                      <span style={{ color: 'var(--text-secondary)' }}>{c.description}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-blue)', fontWeight: 600 }}>
-                        {(c.importance * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-            </div>
-          </div>
-        )}
 
         {/* Stage-Linked Danger Zones & Geofenced Hazard Intelligence Card */}
         <div className="card" style={{
@@ -326,6 +248,66 @@ export default function ProgressAnalysis() {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: 16 }}>
           {/* Left: Timeline + History Chart */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+            {/* Research-Grade Schedule Delay Prediction Panel */}
+            {delayForecast && (
+              <div className="card" style={{ border: '1px solid rgba(59,130,246,0.3)', background: 'linear-gradient(135deg, rgba(20,25,45,0.9) 0%, rgba(15,20,35,0.95) 100%)' }}>
+                <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent-blue)' }}>
+                    <Calendar size={15} /> GBDT Quantile Schedule Delay Forecast
+                  </span>
+                  <span className={`badge ${delayForecast.risk_tier === 'CRITICAL' ? 'critical' : delayForecast.risk_tier === 'HIGH' ? 'high' : delayForecast.risk_tier === 'MEDIUM' ? 'medium' : 'safe'}`}>
+                    Risk Tier: {delayForecast.risk_tier || 'LOW'}
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, margin: '10px 0' }}>
+                  <div style={{ padding: 10, background: 'rgba(255,255,255,0.03)', borderRadius: 6, border: '1px solid var(--border-secondary)' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>P50 Expected Delay</div>
+                    <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--accent-blue)', fontFamily: 'var(--font-mono)' }}>
+                      +{delayForecast.predicted_delay_days.toFixed(1)} days
+                    </div>
+                  </div>
+
+                  <div style={{ padding: 10, background: 'rgba(255,255,255,0.03)', borderRadius: 6, border: '1px solid var(--border-secondary)' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Quantile Range (P10 - P90)</div>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                      +{delayForecast.quantile_bounds?.p10 ?? 0.1}d — +{delayForecast.quantile_bounds?.p90 ?? 1.4}d
+                    </div>
+                  </div>
+
+                  <div style={{ padding: 10, background: 'rgba(255,255,255,0.03)', borderRadius: 6, border: '1px solid var(--border-secondary)' }}>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Projected Finish</div>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--accent-green)', fontFamily: 'var(--font-mono)' }}>
+                      {delayForecast.projected_completion_date || '2027-01-07'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* SHAP Factor Attribution */}
+                {delayForecast.top_factors && delayForecast.top_factors.length > 0 && (
+                  <div style={{ marginTop: 10 }}>
+                    <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>
+                      Top SHAP Attributed Delay Drivers
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                      {delayForecast.top_factors.map((factor, idx) => (
+                        <li key={idx} style={{ color: factor.includes('+') ? '#ef4444' : 'var(--accent-blue)' }}>
+                          {factor}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Critical Path Impact */}
+                {delayForecast.propagated_impact && (
+                  <div style={{ marginTop: 8, padding: 8, background: 'rgba(239, 68, 68, 0.1)', borderRadius: 6, border: '1px solid rgba(239, 68, 68, 0.3)', fontSize: 12, color: '#fca5a5' }}>
+                    <strong>CPM DAG Propagation:</strong> {delayForecast.propagated_impact}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Progress History Chart */}
             <div className="chart-card">

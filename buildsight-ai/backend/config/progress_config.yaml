@@ -1,0 +1,69 @@
+# BuildSight AI — Construction Progress Monitoring Configuration
+# Modular config for Layer 1 - 4 AI engine
+
+# Stage Definitions (9 distinct construction milestones)
+stages:
+  - "Site Prep"
+  - "Excavation"
+  - "Foundation"
+  - "Structural"
+  - "Brickwork"
+  - "Roofing"
+  - "Plastering"
+  - "E&P"
+  - "Finishing"
+
+# Layer 1: Stage Classifier Params
+classifier:
+  backbone: "efficientnet_b0"
+  mc_samples: 10            # Number of stochastic forward passes for MC-Dropout
+  buffer_size: 10           # Rolling window buffer for frame sequence
+  frame_sample_interval: 5  # Process model every N frames for CPU performance optimization
+
+# Layer 2: Temporal Smoothing (HMM Monotonic Transition Matrix)
+# 9x9 matrix where P(stage_i -> stage_j) = 0 for j < i - 1
+# Rows: current stage (0 to 8), Columns: target stage (0 to 8)
+# Stages can only remain, advance, or have a tiny tolerance (1 stage back) to absorb noise.
+hmm:
+  window_size: 10
+  transition_matrix:
+    - [0.85, 0.15, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00]  # Stage 0: Site Prep
+    - [0.02, 0.83, 0.15, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00]  # Stage 1: Excavation
+    - [0.00, 0.02, 0.83, 0.15, 0.00, 0.00, 0.00, 0.00, 0.00]  # Stage 2: Foundation
+    - [0.00, 0.00, 0.02, 0.83, 0.15, 0.00, 0.00, 0.00, 0.00]  # Stage 3: Structural
+    - [0.00, 0.00, 0.00, 0.02, 0.83, 0.15, 0.00, 0.00, 0.00]  # Stage 4: Brickwork
+    - [0.00, 0.00, 0.00, 0.00, 0.02, 0.83, 0.15, 0.00, 0.00]  # Stage 5: Roofing
+    - [0.00, 0.00, 0.00, 0.00, 0.00, 0.02, 0.83, 0.15, 0.00]  # Stage 6: Plastering
+    - [0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.02, 0.83, 0.15]  # Stage 7: E&P
+    - [0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00, 0.02, 0.98]  # Stage 8: Finishing
+
+# Layer 3: Percent-Complete Estimation
+# Stage weights must sum to 100%
+stage_weights:
+  "Site Prep": 5.0
+  "Excavation": 8.0
+  "Foundation": 12.0
+  "Structural": 25.0
+  "Brickwork": 15.0
+  "Roofing": 10.0
+  "Plastering": 10.0
+  "E&P": 8.0
+  "Finishing": 7.0
+
+# Expected stage duration in days (used for within-stage progress estimation)
+expected_stage_durations_days:
+  "Site Prep": 10
+  "Excavation": 15
+  "Foundation": 25
+  "Structural": 45
+  "Brickwork": 30
+  "Roofing": 20
+  "Plastering": 20
+  "E&P": 15
+  "Finishing": 15
+
+# Layer 4: Schedule Performance Index (SPI) Parameters
+project_schedule:
+  start_date: "2026-08-01"
+  planned_duration_days: 180
+  s_curve_k: 0.05  # Steepness parameter for S-curve planned progress curve

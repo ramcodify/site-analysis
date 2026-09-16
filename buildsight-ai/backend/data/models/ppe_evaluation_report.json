@@ -1,12 +1,12 @@
 {
-  "model_path": "data/models/ppe_model.pt",
+  "model_path": "E:\\construction_7\\site-analysis\\buildsight-ai\\backend\\data\\models\\ppe_model.pt",
   "model_architecture": "YOLO11/YOLOv8 Multi-Class Ensemble",
   "dataset": "Personal Protective Equipment - Combined Model.v8i.yolov12",
   "split": "test",
   "total_test_images": 4423,
   "sample_verified": 200,
-  "sample_detections": 262,
-  "inference_latency_ms": 96.28,
+  "sample_detections": 117,
+  "inference_latency_ms": 52.84,
   "classes": [
     "Person",
     "Hardhat",

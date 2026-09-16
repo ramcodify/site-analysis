@@ -21,13 +21,27 @@ ultralytics
 torch
 torchvision
 
-# Machine Learning, Graph & Explainability
+# Machine Learning, Graph & Search
 scikit-learn
 joblib
 networkx
+rank-bm25
+sentence-transformers
+
+# Relational, Vector & Ephemeral Database
+sqlalchemy
+asyncpg
+psycopg2-binary
+redis
+pgvector
+
+# Reporting & Templates
+reportlab
+jinja2
+openpyxl
 
 # Utilities
 Pillow
 aiofiles
 psutil
-openpyxl
+huggingface_hub

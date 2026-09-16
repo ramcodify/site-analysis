@@ -838,7 +838,7 @@ class ViolationRepository:
 # ── 4. Progress Repository ────────────────────────────────────────
 
 class ProgressRepository:
-    """CRUD and History for Construction Progress in MongoDB (`progress_records`)."""
+    """CRUD and History for Construction Progress in MongoDB (`progress_records` and `progress_snapshots`)."""
 
     @staticmethod
     def save(record: dict):
@@ -860,6 +860,10 @@ class ProgressRepository:
     def get_history(limit: int = 100) -> list[dict]:
         db = get_db()
         records = list(db[COLLECTION_PROGRESS_RECORDS].find().sort("timestamp", pymongo.DESCENDING).limit(limit))
+        if not records:
+            from app.database.collections import COLLECTION_PROGRESS_SNAPSHOTS
+            docs = list(db[COLLECTION_PROGRESS_SNAPSHOTS].find({}, sort=[("timestamp", pymongo.DESCENDING)]).limit(limit))
+            return serialize_mongo_docs(docs)
         return [
             {
                 "id": str(r["_id"]),
@@ -873,6 +877,44 @@ class ProgressRepository:
             }
             for r in records
         ]
+
+    @staticmethod
+    def save_snapshot(snapshot: dict) -> dict:
+        db = get_db()
+        from app.database.collections import COLLECTION_PROGRESS_SNAPSHOTS
+        now = datetime.now(timezone.utc)
+        doc = {
+            "camera_id": snapshot.get("camera_id", "cam_01"),
+            "current_stage": snapshot.get("current_stage", "Site Preparation"),
+            "stage_idx": snapshot.get("stage_idx", 0),
+            "confidence": snapshot.get("confidence", 0.5),
+            "uncertainty_variance": snapshot.get("uncertainty_variance", 0.0),
+            "actual_progress_pct": snapshot.get("actual_progress_pct", 5.0),
+            "planned_progress_pct": snapshot.get("planned_progress_pct", 60.0),
+            "spi": snapshot.get("spi", 0.08),
+            "spi_status": snapshot.get("spi_status", "BEHIND_SCHEDULE"),
+            "raw_probabilities": snapshot.get("raw_probabilities", []),
+            "timestamp": now,
+        }
+        res = db[COLLECTION_PROGRESS_SNAPSHOTS].insert_one(doc)
+        doc["_id"] = res.inserted_id
+        return serialize_mongo_doc(doc)
+
+    @staticmethod
+    def get_latest_snapshot() -> Optional[dict]:
+        db = get_db()
+        from app.database.collections import COLLECTION_PROGRESS_SNAPSHOTS
+        doc = db[COLLECTION_PROGRESS_SNAPSHOTS].find_one(
+            {}, sort=[("timestamp", pymongo.DESCENDING)]
+        )
+        return serialize_mongo_doc(doc) if doc else None
+
+    @staticmethod
+    def get_snapshot_history(limit: int = 50) -> list[dict]:
+        db = get_db()
+        from app.database.collections import COLLECTION_PROGRESS_SNAPSHOTS
+        docs = list(db[COLLECTION_PROGRESS_SNAPSHOTS].find({}, sort=[("timestamp", pymongo.DESCENDING)]).limit(limit))
+        return serialize_mongo_docs(docs)
 
 
 # ── 5. Danger Zone & Video Source & Reports ───────────────────────
@@ -1041,3 +1083,4 @@ class AnalyticsAggregationRepository:
             "total_violations": db[COLLECTION_VIOLATIONS].count_documents({}),
             "active_violations": db[COLLECTION_VIOLATIONS].count_documents({"status": "OPEN"}),
         }
+

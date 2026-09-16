@@ -31,11 +31,11 @@ class FaceRecognitionService:
         self,
         detector_path: Optional[str] = None,
         recognizer_path: Optional[str] = None,
-        match_threshold: float = 0.45,
+        match_threshold: Optional[float] = None,
     ):
         self.detector_path = detector_path or settings.face_detection_model_path
         self.recognizer_path = recognizer_path or settings.face_recognition_model_path
-        self.match_threshold = match_threshold
+        self.match_threshold = match_threshold if match_threshold is not None else settings.face_match_threshold
 
         self._detector: Optional[Any] = None
         self._recognizer: Optional[Any] = None
@@ -64,12 +64,21 @@ class FaceRecognitionService:
             rec_path = models_dir / "face_recognition_sface_2021dec.onnx"
 
         # Auto-download from OpenCV Zoo if missing
+        import urllib.request
+        models_dir.mkdir(parents=True, exist_ok=True)
+        if not det_path.exists():
+            try:
+                logger.info("⬇ Downloading YuNet face detection model from OpenCV Zoo...")
+                url = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+                urllib.request.urlretrieve(url, str(det_path))
+                logger.info(f"✓ YuNet model downloaded: {det_path}")
+            except Exception as e:
+                logger.warning(f"YuNet auto-download note: {e}")
+
         if not rec_path.exists():
             try:
-                import urllib.request
                 logger.info("⬇ Downloading SFace face recognition model from OpenCV Zoo...")
                 url = "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
-                models_dir.mkdir(parents=True, exist_ok=True)
                 urllib.request.urlretrieve(url, str(rec_path))
                 logger.info(f"✓ SFace model downloaded: {rec_path}")
             except Exception as e:
@@ -123,43 +132,86 @@ class FaceRecognitionService:
 
     # ── Face Detection ───────────────────────────────────────────
 
-    def detect_faces(self, image: np.ndarray, conf_threshold: float = 0.35) -> List[Dict[str, Any]]:
+    def detect_faces(self, image: np.ndarray, conf_threshold: float = 0.25) -> List[Dict[str, Any]]:
         """
-        Detect faces in image.
-        Returns list of dicts with keys:
-          - bbox: (x, y, w, h)
-          - score: float
-          - landmarks: 5 points [(x,y), ...] (right eye, left eye, nose tip, right mouth, left mouth)
-          - raw: raw 15-float array from YuNet
+        High-precision face detection with multi-scale upscaling, adaptive CLAHE contrast enhancement,
+        and multi-pass recall to reliably detect angled, small, or shadowed faces.
         """
         if not self._loaded or self._detector is None or image is None or image.size == 0:
             return []
 
-        h, w = image.shape[:2]
-        self._detector.setInputSize((w, h))
-        self._detector.setScoreThreshold(conf_threshold)
+        orig_h, orig_w = image.shape[:2]
 
-        try:
-            _, faces = self._detector.detect(image)
-            if faces is None or len(faces) == 0:
+        def _run_yunet_pass(img_input: np.ndarray, threshold: float) -> List[Dict[str, Any]]:
+            ih, iw = img_input.shape[:2]
+            scale = 1.0
+            proc = img_input
+            if iw < 280 or ih < 280:
+                scale = max(1.8, min(3.5, 320.0 / max(1, min(iw, ih))))
+                nw, nh = int(iw * scale), int(ih * scale)
+                proc = cv2.resize(img_input, (nw, nh), interpolation=cv2.INTER_CUBIC)
+
+            ph, pw = proc.shape[:2]
+            self._detector.setInputSize((pw, ph))
+            self._detector.setScoreThreshold(threshold)
+
+            try:
+                _, faces = self._detector.detect(proc)
+                if faces is None or len(faces) == 0:
+                    return []
+
+                res = []
+                for face in faces:
+                    raw_face = face.copy()
+                    if scale != 1.0:
+                        raw_face[0] /= scale
+                        raw_face[1] /= scale
+                        raw_face[2] /= scale
+                        raw_face[3] /= scale
+                        for i in range(5):
+                            raw_face[4 + 2 * i] /= scale
+                            raw_face[5 + 2 * i] /= scale
+
+                    x, y, fw, fh = map(int, raw_face[:4])
+                    score = float(raw_face[14])
+                    landmarks = [(int(raw_face[4 + 2 * i]), int(raw_face[5 + 2 * i])) for i in range(5)]
+                    res.append({
+                        "bbox": (max(0, x), max(0, y), fw, fh),
+                        "score": score,
+                        "landmarks": landmarks,
+                        "raw": raw_face,
+                    })
+                return res
+            except Exception as e:
+                logger.debug(f"YuNet pass note: {e}")
                 return []
 
-            results = []
-            for face in faces:
-                x, y, fw, fh = map(int, face[:4])
-                score = float(face[14])
-                # 5 landmarks
-                landmarks = [(int(face[4 + 2 * i]), int(face[5 + 2 * i])) for i in range(5)]
-                results.append({
-                    "bbox": (max(0, x), max(0, y), fw, fh),
-                    "score": score,
-                    "landmarks": landmarks,
-                    "raw": face,
-                })
+        # Pass 1: Standard detection
+        results = _run_yunet_pass(image, conf_threshold)
+        if results:
             return results
-        except Exception as e:
-            logger.debug(f"Face detection error: {e}")
-            return []
+
+        # Pass 2: High-recall sensitive pass (conf = 0.18)
+        results = _run_yunet_pass(image, 0.18)
+        if results:
+            return results
+
+        # Pass 3: CLAHE Contrast Enhancement for shadowed/dim lighting
+        try:
+            hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+            h, s, v = cv2.split(hsv)
+            clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(4, 4))
+            v_enhanced = clahe.apply(v)
+            hsv_enhanced = cv2.merge([h, s, v_enhanced])
+            enhanced_img = cv2.cvtColor(hsv_enhanced, cv2.COLOR_HSV2BGR)
+
+            results = _run_yunet_pass(enhanced_img, 0.18)
+            if results:
+                return results
+        except Exception:
+            pass
+
+        return []
 
     # ── Face Alignment & Embedding Extraction ────────────────────
 

@@ -125,6 +125,8 @@ export default function LiveMonitoring() {
                 {resetting ? 'Clearing...' : 'Clear Live Tracks'}
               </button>
 
+
+
               {/* Camera Orientation / Unmirror Toggle */}
               <button
                 className={`btn ${isMirrored ? 'btn-primary' : 'btn-ghost'}`}

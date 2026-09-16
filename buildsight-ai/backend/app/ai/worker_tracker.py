@@ -161,8 +161,8 @@ class WorkerTracker:
                 bw = x2 - x1
                 bh = y2 - y1
 
-                # Physical human geometry filter (suppress non-human background pipes, machinery, horizontal objects)
-                if bh < 40 or (bw / max(1.0, bh)) > 1.30 or (bw / max(1.0, bh)) < 0.15:
+                # Physical human geometry filter (allow close-up seated people with shoulders up to aspect ratio 2.5)
+                if bh < 40 or (bw / max(1.0, bh)) > 2.50 or (bw / max(1.0, bh)) < 0.12:
                     continue
 
                 if track_id not in self._workers:

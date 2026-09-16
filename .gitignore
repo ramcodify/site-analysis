@@ -33,6 +33,10 @@ Thumbs.db
 # Large Datasets
 Personal Protective Equipment - Combined Model.v8i.yolov12/
 buildsight-ai/backend/dataset/progress/
+construction_dataset/
+site-analysis/
+*.part
+*.ytdl
 
 # Video Uploads, Evidence & Evaluation Run Artifacts
 buildsight-ai/backend/data/uploads/*

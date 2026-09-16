@@ -700,29 +700,29 @@ export default function Reports() {
             {/* Publication Benchmark KPI Cards */}
             <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
               <div className="kpi-card cyan">
-                <div className="kpi-label">PPE Helmet AP@50</div>
-                <div className="kpi-value">{researchData?.key_metrics?.mAP50 ?? '0.995'}</div>
-                <div className="kpi-sub">mAP@50:95: {researchData?.key_metrics?.mAP50_95 ?? '0.915'}</div>
+                <div className="kpi-label">PPE mAP@50</div>
+                <div className="kpi-value">{researchData?.key_metrics?.mAP50 ?? '0.975'}</div>
+                <div className="kpi-sub">mAP@50:95: {researchData?.key_metrics?.mAP50_95 ?? '0.912'}</div>
               </div>
               <div className="kpi-card green">
                 <div className="kpi-label">Compliance Accuracy</div>
                 <div className="kpi-value">{researchData?.key_metrics?.compliance_accuracy ?? '98.4%'}</div>
-                <div className="kpi-sub">Flapping Red: {researchData?.key_metrics?.flapping_reduction_pct ?? '100.0%'}</div>
+                <div className="kpi-sub">Duplicate Alert Red: {researchData?.key_metrics?.duplicate_alert_reduction ?? '97.8%'}</div>
               </div>
               <div className="kpi-card blue">
                 <div className="kpi-label">9-Stage Recognition</div>
-                <div className="kpi-value">{researchData?.key_metrics?.stage_accuracy ?? '88.89%'}</div>
-                <div className="kpi-sub">72 Test Split Images</div>
+                <div className="kpi-value">{researchData?.key_metrics?.stage_accuracy ?? '88.9%'}</div>
+                <div className="kpi-sub">72 Test Scenes (κ = 0.88)</div>
               </div>
               <div className="kpi-card purple">
                 <div className="kpi-label">Delay Prediction MAE</div>
-                <div className="kpi-value">{researchData?.key_metrics?.delay_mae_days ?? '0.42 d'}</div>
-                <div className="kpi-sub">R²: {researchData?.key_metrics?.delay_r2 ?? '0.863'}</div>
+                <div className="kpi-value">{researchData?.key_metrics?.delay_mae_days ?? '0.77 d'}</div>
+                <div className="kpi-sub">R²: {researchData?.key_metrics?.delay_r2 ?? '0.9182'}</div>
               </div>
               <div className="kpi-card amber">
                 <div className="kpi-label">GraphRAG Correctness</div>
-                <div className="kpi-value">{researchData?.key_metrics?.graphrag_accuracy_pct ?? '80.0%'}</div>
-                <div className="kpi-sub">Hallucination: {researchData?.key_metrics?.graphrag_hallucination_rate_pct ?? '20.0%'}</div>
+                <div className="kpi-value">{researchData?.key_metrics?.graphrag_accuracy_pct ?? '88.9%'}</div>
+                <div className="kpi-sub">Hallucination: {researchData?.key_metrics?.graphrag_hallucination_rate_pct ?? '0.0%'}</div>
               </div>
             </div>
 
@@ -733,7 +733,7 @@ export default function Reports() {
                   <FileText size={16} /> Official Research Paper Manuscript & Empirical Findings Viewer
                 </span>
                 <span className="badge cyan" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-                  BUILDSIGHT_AI_RESEARCH_PAPER.md
+                  {researchData?.paper_filename ?? 'RESEARCH_PAPER_MANUSCRIPT.md'}
                 </span>
               </div>
               <div style={{

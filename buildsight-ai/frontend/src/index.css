@@ -515,13 +515,15 @@ body {
   display: grid;
   grid-template-columns: 1fr 390px;
   gap: 20px;
-  height: calc(100vh - 116px);
+  align-items: start;
+  min-height: calc(100vh - 116px);
 }
 
 .live-video-section {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  overflow-y: auto;
 }
 
 .video-wrapper {
@@ -584,7 +586,36 @@ body {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 120px);
   overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* Custom Sleek Dark Scrollbars */
+.custom-scroll::-webkit-scrollbar,
+.live-sidebar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.custom-scroll::-webkit-scrollbar-track,
+.live-sidebar::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+  border-radius: 4px;
+}
+
+.custom-scroll::-webkit-scrollbar-thumb,
+.live-sidebar::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.30);
+  border-radius: 4px;
+  transition: background 0.2s ease;
+}
+
+.custom-scroll::-webkit-scrollbar-thumb:hover,
+.live-sidebar::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.65);
 }
 
 /* ── Controls Panel ────────────────────────────────── */
